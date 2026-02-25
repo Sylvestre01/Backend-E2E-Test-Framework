@@ -1,0 +1,68 @@
+name: E2E Tests
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout backend repository
+        uses: actions/checkout@v4
+        with:
+          repository: Newton-Capital/qa-homework
+          path: backend
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Start backend with Docker Compose
+        run: |
+          cd backend
+          docker compose up -d --build
+        # The -d runs containers in background
+
+      - name: Wait for backend to be ready
+        run: |
+          echo "Waiting for backend to be ready..."
+          for i in {1..30}; do
+            if curl -s http://localhost:8080/swagger-ui/index.html > /dev/null; then
+              echo "Backend is ready!"
+              exit 0
+            fi
+            echo "Attempt $i: not ready yet. Sleeping 2 seconds..."
+            sleep 2
+          done
+          echo "Backend did not become ready in time." >&2
+          exit 1
+
+      - name: Checkout test repository (current)
+        uses: actions/checkout@v4
+        with:
+          path: tests
+
+      - name: Cache Maven dependencies
+        uses: actions/cache@v3
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-${{ hashFiles('tests/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-
+
+      - name: Run tests
+        run: |
+          cd tests
+          mvn clean test
+
+      - name: Stop backend
+        if: always()  # Run even if previous steps fail
+        run: |
+          cd backend
+          docker compose down
